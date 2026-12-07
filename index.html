@@ -1510,7 +1510,7 @@
         var n = 0; pool.forEach(function (q) { if (!seen[q.q]) n++; });
         return { unseen: n, total: pool.length };
       }
-      /* ---------- Visitor counter (CounterAPI, free) — fail ho to chupchaap hide ---------- */
+      /* ---------- Visitor counter (Abacus, free) — fail ho to chupchaap hide ---------- */
       var visitorCount = null;
       function renderVisitor() {
         var el = $("visitorLine");
@@ -1526,7 +1526,7 @@
       function loadVisitorCounter() {
         try {
           if (typeof fetch !== "function") return;
-          fetch("https://api.counterapi.dev/v1/kashinath-quiz-game/visits/up")
+          fetch("https://abacus.jasoncameron.dev/hit/kashinath-quiz-game/visits")
             .then(function (res) { if (!res || !res.ok) throw new Error("counter unavailable"); return res.json(); })
             .then(function (data) {
               var n = null;
