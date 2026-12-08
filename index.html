@@ -4763,6 +4763,21 @@
         return k;
       }
 
+      /* ---------- One-time data restart (storage version bump): unique-name niyam ke baad EK BAAR purana data saaf,
+         taaki har khiladi naye sire se apna naam daal sake. Version flag guard hai — sirf pehle load par chalega, har load par nahi.
+         Visitor counter (server-side) aur uske local flags ko haath nahi lagaya gaya. ---------- */
+      var DATA_VERSION_KEY = "quizGameDataVersion";
+      var DATA_VERSION = "2";
+      (function wipeOldDataOnce() {
+        try {
+          if (localStorage.getItem(DATA_VERSION_KEY) === DATA_VERSION) return;
+          ["quizGameLeaderboardV1", "quizGamePlayerV1", "quizGameSeenV2", "quizGameNameRegistryV1"].forEach(function (k) {
+            try { localStorage.removeItem(k); } catch (e) {}
+          });
+          localStorage.setItem(DATA_VERSION_KEY, DATA_VERSION);
+        } catch (e) {}
+      })();
+
       /* ---------- Player record: लौटने वाला खिलाड़ी नया न लगे — नाम + पुराना record इसी डिवाइस पर याद रहता है (localStorage) ---------- */
       var PLAYER_KEY = "quizGamePlayerV1";
       var pcEditing = false, pcConfirming = false;
@@ -4896,22 +4911,78 @@
         if (a.date !== b.date) return a.date < b.date ? -1 : 1;
         return 0;
       }
+      function dedupeBoard(arr) {
+        var best = {}, order = [];
+        (arr || []).forEach(function (e) {
+          if (!e || typeof e.name !== "string") return;
+          var key = e.name.replace(/^\s+|\s+$/g, "") || e.name;
+          if (!(key in best)) { best[key] = e; order.push(key); }
+          else if (boardSort(e, best[key]) < 0) best[key] = e;
+        });
+        var out = order.map(function (k) { return best[k]; });
+        out.sort(boardSort);
+        return out;
+      }
       function addToBoard(entry) {
         var arr = loadBoard();
         arr.push(entry);
-        arr.sort(boardSort);
+        arr = dedupeBoard(arr);
         var rank = 0;
         for (var i = 0; i < arr.length; i++) { if (arr[i].id === entry.id) { rank = i + 1; break; } }
+        if (!rank) { for (var j = 0; j < arr.length; j++) { if (arr[j].name === entry.name) { rank = j + 1; break; } } }
         if (arr.length > 100) arr = arr.slice(0, 100);
         saveBoard(arr);
         return rank;
       }
+      /* ---------- Unique player names: is device par har khiladi ka naam alag hoga.
+         Dusra khiladi wahi naam dalega to uske peeche sabse chhota khaali number lagega (Naam 2, Naam 3...).
+         Registry (localStorage) mein profile ka naam + board ke saare naam rehte hain, taaki naam dobara na mile. ---------- */
+      var NAMES_KEY = "quizGameNameRegistryV1";
+      function loadNameRegistry() {
+        try { var raw = localStorage.getItem(NAMES_KEY); var arr = raw ? JSON.parse(raw) : []; return (arr && typeof arr.length === "number") ? arr : []; }
+        catch (e) { return []; }
+      }
+      function saveNameRegistry(arr) { try { localStorage.setItem(NAMES_KEY, JSON.stringify(arr)); } catch (e) {} }
+      function nameKeyOf(n) { return String(n == null ? "" : n).replace(/^\s+|\s+$/g, "").toLowerCase(); }
+      function syncNameRegistry() {
+        var reg = loadNameRegistry(), seen = {}, out = [];
+        function add(n) {
+          if (typeof n !== "string") return;
+          var t = n.replace(/^\s+|\s+$/g, "");
+          if (!t) return;
+          var k = nameKeyOf(t);
+          if (!seen[k]) { seen[k] = 1; out.push(t); }
+        }
+        reg.forEach(add);
+        if (playerRec && playerRec.name) add(playerRec.name);
+        loadBoard().forEach(function (e) { if (e) add(e.name); });
+        saveNameRegistry(out);
+        return out;
+      }
+      function uniquePlayerName(desired, ownCurrent) {
+        var base = String(desired == null ? "" : desired).replace(/^\s+|\s+$/g, "");
+        if (!base) return base;
+        var reg = syncNameRegistry();
+        var ownK = nameKeyOf(ownCurrent || "");
+        var taken = {};
+        reg.forEach(function (n) { var k = nameKeyOf(n); if (k && k !== ownK) taken[k] = 1; });
+        var finalName = base;
+        if (taken[nameKeyOf(base)]) {
+          var n = 2;
+          while (taken[nameKeyOf(base + " " + n)]) n++;
+          finalName = base + " " + n;
+        }
+        var has = false;
+        reg.forEach(function (x) { if (nameKeyOf(x) === nameKeyOf(finalName)) has = true; });
+        if (!has) { reg.push(finalName); saveNameRegistry(reg); }
+        return finalName;
+      }
+      syncNameRegistry();
       function renderBoard() {
         var body = $("compBody");
         if (!body) return;
         var t = T();
-        var arr = loadBoard();
-        arr.sort(boardSort);
+        var arr = dedupeBoard(loadBoard());
         var mine = null, mineRank = 0, i;
         if (lastEntryId) {
           for (i = 0; i < arr.length; i++) { if (arr[i].id === lastEntryId) { mine = arr[i]; mineRank = i + 1; break; } }
@@ -4975,7 +5046,7 @@
             var inp = $("pcNameInput");
             var v = inp ? inp.value.trim().slice(0, 30) : "";
             var r = ensureRecord();
-            if (v) r.name = v;
+            if (v) r.name = uniquePlayerName(v, r.name);
             r.nameAsked = true;
             saveRecord(r);
             pcEditing = false; pcConfirming = false;
